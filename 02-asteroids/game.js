@@ -257,9 +257,10 @@ class Particle {
 
 // ── PowerUp (Disparo Triple) ──────────────────────────────────────────────────
 class PowerUp {
-  constructor(x, y) {
+  constructor(x, y, kind = 'triple') {
     this.x = x;
     this.y = y;
+    this.kind = kind; // 'triple' | 'nova'
     const angle = rand(0, Math.PI * 2);
     this.vx = Math.cos(angle) * 20;
     this.vy = Math.sin(angle) * 20;
@@ -278,15 +279,16 @@ class PowerUp {
   draw() {
     // Parpadeo durante los últimos 2 s
     if (this.ttl < 2 && Math.floor(this.ttl * 8) % 2 === 0) return;
-    ctx.strokeStyle = '#0ff';
-    ctx.fillStyle = '#0ff';
+    const color = this.kind === 'nova' ? '#f0f' : '#0ff';
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
     ctx.stroke();
     ctx.font = 'bold 13px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('3', this.x, this.y + 5);
+    ctx.fillText(this.kind === 'nova' ? 'N' : '3', this.x, this.y + 5);
   }
 }
 
@@ -295,6 +297,8 @@ let ship, bullets, asteroids, particles;
 let score, lives, level;
 let powerUp, tripleTimer; // powerUp: objeto o null
 let killsLeftForPowerUp; // destrucciones hasta que sale el power-up (0 = ya salió)
+let novaItem, hasNova, novaFlash; // Bomba Nova: ítem flotando, bomba guardada, destello
+let killsLeftForNova; // destrucciones hasta que sale la Bomba Nova (0 = ya salió)
 let state; // 'playing' | 'dead' | 'gameover'
 let deadTimer;
 
@@ -311,6 +315,9 @@ function spawnAsteroids(count) {
   // Cada asteroide grande da 7 destrucciones (1 + 2 + 4). El power-up sale
   // en una al azar de la primera mitad del nivel: una vez por nivel, garantizado.
   killsLeftForPowerUp = randInt(1, Math.floor((count * 7) / 2));
+  // La Bomba Nova sale en la segunda mitad del nivel (nunca en la última destrucción).
+  const total = count * 7;
+  killsLeftForNova = randInt(Math.floor(total / 2) + 1, total - 1);
 }
 
 function initGame() {
@@ -323,6 +330,9 @@ function initGame() {
   level = 1;
   powerUp = null;
   tripleTimer = 0;
+  novaItem = null;
+  hasNova = false;
+  novaFlash = 0;
   state = 'playing';
   spawnAsteroids(4);
 }
@@ -332,8 +342,20 @@ function nextLevel() {
   bullets = [];
   particles = [];
   powerUp = null;
+  novaItem = null;
   ship.reset();
   spawnAsteroids(3 + level);
+}
+
+// Bomba Nova: destruye todos los asteroides sin dividirlos y suma sus puntos
+function detonarNova() {
+  for (const a of asteroids) {
+    score += POINTS[a.size];
+    explode(a.x, a.y, a.size * 5);
+  }
+  asteroids = [];
+  hasNova = false;
+  novaFlash = 0.4;
 }
 
 function explode(x, y, count = 8) {
@@ -371,6 +393,11 @@ function update(dt) {
       powerUp.update(dt);
       if (powerUp.dead) powerUp = null;
     }
+    if (novaItem) {
+      novaItem.update(dt);
+      if (novaItem.dead) novaItem = null;
+    }
+    if (novaFlash > 0) novaFlash -= dt;
     if (deadTimer <= 0) {
       state = 'playing';
       ship.reset();
@@ -382,6 +409,10 @@ function update(dt) {
   if (pressed('Space')) {
     bullets.push(...ship.tryShoot());
   }
+
+  // Bomba Nova
+  if (pressed('KeyB') && hasNova) detonarNova();
+  if (novaFlash > 0) novaFlash -= dt;
 
   ship.update(dt);
   bullets.forEach((b) => b.update(dt));
@@ -405,6 +436,10 @@ function update(dt) {
         if (killsLeftForPowerUp > 0 && --killsLeftForPowerUp === 0) {
           powerUp = new PowerUp(a.x, a.y);
         }
+        // Bomba Nova: una vez por nivel
+        if (killsLeftForNova > 0 && --killsLeftForNova === 0) {
+          novaItem = new PowerUp(a.x, a.y, 'nova');
+        }
       }
     }
   }
@@ -420,6 +455,17 @@ function update(dt) {
     } else if (dist(ship, powerUp) < ship.radius + powerUp.radius) {
       tripleTimer = TRIPLE_DURATION;
       powerUp = null;
+    }
+  }
+
+  // Bomba Nova: movimiento y recogida
+  if (novaItem) {
+    novaItem.update(dt);
+    if (novaItem.dead) {
+      novaItem = null;
+    } else if (dist(ship, novaItem) < ship.radius + novaItem.radius) {
+      hasNova = true;
+      novaItem = null;
     }
   }
 
@@ -468,6 +514,12 @@ function drawHUD() {
     ctx.fillStyle = '#fff';
   }
 
+  if (hasNova) {
+    ctx.fillStyle = '#f0f';
+    ctx.fillText('NOVA [B]', 14, tripleTimer > 0 ? 66 : 46);
+    ctx.fillStyle = '#fff';
+  }
+
   ctx.textAlign = 'center';
   ctx.fillText(`NIVEL ${level}`, W / 2, 26);
 
@@ -491,8 +543,15 @@ function draw() {
   particles.forEach((p) => p.draw());
   asteroids.forEach((a) => a.draw());
   if (powerUp) powerUp.draw();
+  if (novaItem) novaItem.draw();
   bullets.forEach((b) => b.draw());
   ship.draw();
+
+  // Destello de la Bomba Nova
+  if (novaFlash > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${((novaFlash / 0.4) * 0.6).toFixed(2)})`;
+    ctx.fillRect(0, 0, W, H);
+  }
 
   drawHUD();
 
