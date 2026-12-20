@@ -299,6 +299,7 @@ let powerUp, tripleTimer; // powerUp: objeto o null
 let killsLeftForPowerUp; // destrucciones hasta que sale el power-up (0 = ya salió)
 let novaItem, hasNova, novaFlash; // Bomba Nova: ítem flotando, bomba guardada, destello
 let killsLeftForNova; // destrucciones hasta que sale la Bomba Nova (0 = ya salió)
+
 let state; // 'playing' | 'dead' | 'gameover'
 let deadTimer;
 
